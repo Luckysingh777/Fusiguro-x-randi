@@ -1,0 +1,190 @@
+<!DOCTYPE html><html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>FUSIGURO 0.1</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      background-color: #0f172a;
+      font-family: 'Segoe UI', sans-serif;
+    }
+    .glow-text {
+      font-size: 2rem;
+      font-weight: bold;
+      color: #58a6ff;
+      text-shadow: 0 0 10px #58a6ff, 0 0 20px #58a6ff;
+    }
+    .prediction-card {
+      border: 2px solid #58a6ff;
+      border-radius: 1rem;
+      padding: 2rem;
+      background: rgba(30, 41, 59, 0.6);
+      box-shadow: 0 0 20px rgba(88, 166, 255, 0.3);
+    }
+    .trophy {
+      color: #4ade80;
+    }
+    .cross {
+      color: #f87171;
+    }
+    .jackpot {
+      color: #facc15;
+      font-weight: bold;
+      animation: pulse 1s ease-in-out infinite;
+    }
+    .fade-in {
+      animation: fadeIn 0.7s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.1); opacity: 0.7; }
+    }
+  </style>
+</head>
+<body class="text-white p-4">  <header class="text-center mb-6">
+    <h1 class="glow-text">FUSIGURO 0.1</h1>
+    <p class="text-sm text-gray-400">AI-Based WinGo 30s Predictor</p>
+  </header>  <main class="max-w-md mx-auto">
+    <div class="prediction-card text-center mb-6">
+      <p class="text-gray-400">Next Period</p>
+      <p id="nextPeriod" class="text-3xl font-bold">Loading...</p><p class="mt-4 text-gray-400">Prediction</p>
+  <p id="predictionText" class="text-4xl font-bold">...</p>
+
+  <p id="luckyNumbers" class="mt-2 text-yellow-400 text-sm">Lucky Numbers: --</p>
+</div>
+
+<div class="bg-slate-800 rounded-lg p-4 mb-4">
+  <h2 class="text-lg font-semibold mb-2 text-center">Win/Loss Status</h2>
+  <div class="flex justify-between mb-2 text-sm">
+    <span class="text-green-400">Wins: <span id="winCount">0</span></span>
+    <span class="text-red-400">Losses: <span id="lossCount">0</span></span>
+    <span class="text-blue-400">Win Rate: <span id="winRate">0%</span></span>
+  </div>
+  <div class="w-full bg-gray-700 h-3 rounded-full overflow-hidden">
+    <div id="winBar" class="bg-green-500 h-full transition-all duration-500" style="width: 0%"></div>
+  </div>
+</div>
+
+<div class="bg-slate-800 rounded-lg p-4">
+  <h2 class="text-lg font-semibold mb-2 text-center">History</h2>
+  <ul id="historyList" class="space-y-2 text-sm max-h-80 overflow-y-auto"></ul>
+</div>
+
+  </main>  <script>
+    const API_URL = "https://draw.ar-lottery01.com/WinGo/WinGo_30S/GetHistoryIssuePage.json";
+    const historyList = document.getElementById('historyList');
+    const nextPeriodEl = document.getElementById('nextPeriod');
+    const predictionTextEl = document.getElementById('predictionText');
+    const luckyNumbersEl = document.getElementById('luckyNumbers');
+    const winCountEl = document.getElementById('winCount');
+    const lossCountEl = document.getElementById('lossCount');
+    const winRateEl = document.getElementById('winRate');
+    const winBar = document.getElementById('winBar');
+
+    let lastPeriod = null;
+    let lastPrediction = null;
+    let lastResultShownFor = null;
+    let wins = 0;
+    let losses = 0;
+    let luckyDigits = [];
+
+    function getRecentBigSmallSequence(list, count = 50) {
+      return list.slice(0, count).map(item => parseInt(item.number) >= 5 ? 'BIGG' : 'SMALL');
+    }
+
+    function smartPredictFromPattern(seq) {
+      const bigCount = seq.filter(x => x === 'BIGG').length;
+      const smallCount = seq.length - bigCount;
+      return bigCount >= smallCount ? 'BIGG' : 'SMALL';
+    }
+
+    function getRandomDigits() {
+      const a = Math.floor(Math.random() * 10);
+      let b;
+      do {
+        b = Math.floor(Math.random() * 10);
+      } while (a === b);
+      return [a, b];
+    }
+
+    function updateUI(period, prediction, nums) {
+      nextPeriodEl.textContent = period;
+      predictionTextEl.textContent = prediction;
+      luckyNumbersEl.textContent = `Lucky Numbers: ${nums[0]}, ${nums[1]}`;
+    }
+
+    function updateStatusBar() {
+      winCountEl.textContent = wins;
+      lossCountEl.textContent = losses;
+      const total = wins + losses;
+      const rate = total > 0 ? Math.round((wins / total) * 100) : 0;
+      winRateEl.textContent = `${rate}%`;
+      winBar.style.width = `${rate}%`;
+    }
+
+    function addToHistory(period, predicted, actual, number) {
+      const win = predicted === actual;
+      if (win) wins++; else losses++;
+      updateStatusBar();
+
+      const isJackpot = luckyDigits.includes(parseInt(number));
+      const icon = win ? (isJackpot ? '💰 JACKPOT' : '🏆') : '❌';
+      const iconClass = win ? (isJackpot ? 'jackpot' : 'trophy') : 'cross';
+
+      const item = document.createElement('li');
+      item.className = 'fade-in';
+      item.innerHTML = `
+        <div class="flex justify-between items-center p-2 rounded-md ${win ? 'bg-green-900/20' : 'bg-red-900/20'} shadow-lg">
+          <span class="text-gray-400">#${period}</span>
+          <span>${predicted} → <strong>${actual}</strong> [${number}]</span>
+          <span class="${iconClass} text-xl">${icon}</span>
+        </div>
+      `;
+      historyList.prepend(item);
+    }
+
+    async function fetchData() {
+      try {
+        const res = await fetch(API_URL);
+        const data = await res.json();
+        const list = data?.data?.list || [];
+        if (list.length === 0) return;
+
+        const currentPeriod = list[0].issueNumber;
+        const actualNumber = parseInt(list[0].number);
+        const actualResult = actualNumber >= 5 ? 'BIGG' : 'SMALL';
+
+        if (lastPrediction && lastPrediction.period !== currentPeriod && lastResultShownFor !== currentPeriod) {
+          addToHistory(currentPeriod, lastPrediction.prediction, actualResult, actualNumber);
+          lastResultShownFor = currentPeriod;
+        }
+
+        if (lastPeriod !== currentPeriod) {
+          lastPeriod = currentPeriod;
+          const seq = getRecentBigSmallSequence(list);
+          const prediction = smartPredictFromPattern(seq);
+          luckyDigits = getRandomDigits();
+
+          const nextPeriod = String(BigInt(currentPeriod) + 1n);
+          updateUI(nextPeriod, prediction, luckyDigits);
+
+          lastPrediction = { period: nextPeriod, prediction };
+        }
+
+      } catch (err) {
+        console.error("API Error:", err);
+        nextPeriodEl.textContent = "Error loading";
+        predictionTextEl.textContent = "--";
+        luckyNumbersEl.textContent = "--";
+      }
+    }
+
+    setInterval(fetchData, 4000);
+    fetchData();
+  </script></body>
+</html>
